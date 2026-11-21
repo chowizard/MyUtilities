@@ -43,6 +43,8 @@ namespace Summarizer.App.ViewModels
 
         public ObservableCollection<FormMessageItemViewModel> FormMessages { get; } = [];
 
+        public ObservableCollection<FormMessageItemViewModel> OmitFormMessages { get; } = [];
+
         public ObservableCollection<ReplaceStaffMessageItemViewModel> ReplaceStaffMessages { get; } = [];
 
         public FieldLabelGroupViewModel CustomerNameLabels { get; private set; } = null!;
@@ -57,6 +59,12 @@ namespace Summarizer.App.ViewModels
         public ICommand MoveFormMessageUpCommand { get; }
         public ICommand MoveFormMessageDownCommand { get; }
         public ICommand SelectAllFormMessagesCommand { get; }
+
+        public ICommand AddOmitFormMessageCommand { get; }
+        public ICommand DeleteOmitFormMessagesCommand { get; }
+        public ICommand MoveOmitFormMessageUpCommand { get; }
+        public ICommand MoveOmitFormMessageDownCommand { get; }
+        public ICommand SelectAllOmitFormMessagesCommand { get; }
 
         public ICommand AddReplaceStaffMessageCommand { get; }
         public ICommand DeleteReplaceStaffMessagesCommand { get; }
@@ -120,6 +128,51 @@ namespace Summarizer.App.ViewModels
             SelectAllFormMessagesCommand = new RelayCommand(() =>
             {
                 foreach (var item in FormMessages)
+                    item.IsSelected = true;
+            });
+
+            AddOmitFormMessageCommand = new RelayCommand(() =>
+            {
+                var item = new FormMessageItemViewModel();
+                SubscribeItem(item);
+                OmitFormMessages.Add(item);
+            });
+
+            DeleteOmitFormMessagesCommand = new RelayCommand(
+                () =>
+                {
+                    foreach (var item in OmitFormMessages.Where(item => item.IsSelected).ToList())
+                        OmitFormMessages.Remove(item);
+                },
+                () => OmitFormMessages.Any(item => item.IsSelected));
+
+            MoveOmitFormMessageUpCommand = new RelayCommand(
+                () =>
+                {
+                    int index = OmitFormMessages.IndexOf(OmitFormMessages.First(item => item.IsSelected));
+                    OmitFormMessages.Move(index, index - 1);
+                },
+                () =>
+                {
+                    var selected = OmitFormMessages.Where(item => item.IsSelected).ToList();
+                    return selected.Count == 1 && OmitFormMessages.IndexOf(selected[0]) > 0;
+                });
+
+            MoveOmitFormMessageDownCommand = new RelayCommand(
+                () =>
+                {
+                    int index = OmitFormMessages.IndexOf(OmitFormMessages.First(item => item.IsSelected));
+                    OmitFormMessages.Move(index, index + 1);
+                },
+                () =>
+                {
+                    var selected = OmitFormMessages.Where(item => item.IsSelected).ToList();
+                    return selected.Count == 1 && OmitFormMessages.IndexOf(selected[0]) < OmitFormMessages.Count - 1;
+                });
+
+            SelectAllOmitFormMessagesCommand = new RelayCommand(() =>
+            {
+                foreach (var item in OmitFormMessages)
                     item.IsSelected = true;
             });
 
@@ -199,6 +252,18 @@ namespace Summarizer.App.ViewModels
                 FormMessages.Add(item);
             }
 
+            foreach (var omitMessage in settings.OmitFormMessages)
+            {
+                bool isRegex = omitMessage.StartsWith(regexPrefix, StringComparison.OrdinalIgnoreCase);
+                var item = new FormMessageItemViewModel
+                {
+                    Text = isRegex ? omitMessage[regexPrefix.Length..] : omitMessage,
+                    IsRegex = isRegex
+                };
+                SubscribeItem(item);
+                OmitFormMessages.Add(item);
+            }
+
             foreach (var replaceMessage in settings.ReplaceStaffMessages)
             {
                 bool isPatternRegex = replaceMessage.Pattern.StartsWith(regexPrefix, StringComparison.OrdinalIgnoreCase);
@@ -233,6 +298,10 @@ namespace Summarizer.App.ViewModels
             settings.NormalizeBirthNumber = NormalizeBirthNumber;
 
             settings.FormMessages = [.. FormMessages
+                .Where(item => !string.IsNullOrWhiteSpace(item.Text))
+                .Select(item => item.IsRegex ? regexPrefix + item.Text : item.Text)];
+
+            settings.OmitFormMessages = [.. OmitFormMessages
                 .Where(item => !string.IsNullOrWhiteSpace(item.Text))
                 .Select(item => item.IsRegex ? regexPrefix + item.Text : item.Text)];
 

@@ -122,6 +122,44 @@
 
                 <Separator Margin="0,0,0,12" />
 
+                <!-- 상담 메시지 생략 규칙 (omitFormMessages) -->
+                <Label Content="상담 메시지 생략 규칙" Padding="0,0,0,4" />
+                <TextBlock Text="매칭 부분을 제거한 뒤 남는 값이 비어 있거나 x이면 해당 항목을 결과에서 제외합니다."
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,6" />
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                    <Button Content="추가"     Command="{Binding AddOmitFormMessageCommand}"         Padding="8,3" Margin="0,0,4,0" />
+                    <Button Content="삭제"     Command="{Binding DeleteOmitFormMessagesCommand}"     Padding="8,3" Margin="0,0,4,0" />
+                    <Button Content="위로"     Command="{Binding MoveOmitFormMessageUpCommand}"      Padding="8,3" Margin="0,0,4,0" />
+                    <Button Content="아래로"   Command="{Binding MoveOmitFormMessageDownCommand}"    Padding="8,3" Margin="0,0,4,0" />
+                    <Button Content="모두선택" Command="{Binding SelectAllOmitFormMessagesCommand}"  Padding="8,3" />
+                </StackPanel>
+                <ItemsControl ItemsSource="{Binding OmitFormMessages}" Margin="0,0,0,12">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border BorderBrush="{DynamicResource BorderBrush}"
+                                    BorderThickness="1"
+                                    Margin="0,0,0,2"
+                                    Padding="6,4">
+                                <StackPanel Orientation="Horizontal">
+                                    <CheckBox IsChecked="{Binding IsSelected}"
+                                              VerticalAlignment="Center"
+                                              Margin="0,0,8,0" />
+                                    <TextBox Text="{Binding Text, UpdateSourceTrigger=LostFocus}"
+                                             Width="440"
+                                             VerticalAlignment="Center" />
+                                    <CheckBox Content="정규표현식"
+                                              IsChecked="{Binding IsRegex}"
+                                              VerticalAlignment="Center"
+                                              Margin="8,0,0,0" />
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <Separator Margin="0,0,0,12" />
+
                 <!-- 강남언니 필드 레이블 (gangnamUnniFieldLabels) -->
                 <Label Content="강남언니 메시지 필드 레이블" FontWeight="Bold" Padding="0,0,0,6" />
                 <ContentControl Content="{Binding CustomerNameLabels}"
