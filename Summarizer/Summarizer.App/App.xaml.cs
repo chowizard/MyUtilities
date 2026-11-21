@@ -10,7 +10,7 @@ namespace Summarizer.App
 {
     public partial class App : Application
     {
-        internal const string Version = "1.3.0";
+        internal const string Version = "1.3.1";
 
         private string settingsPath = string.Empty;
         private AppSettings settings = new();
