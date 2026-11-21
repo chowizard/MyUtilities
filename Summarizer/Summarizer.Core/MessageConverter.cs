@@ -10,6 +10,7 @@ namespace Summarizer.Core
         private readonly AppSettings settings;
         private readonly ReplaceMatcher[] replaceMatchers;
         private readonly FormMatcher[] formMatchers;
+        private readonly FormMatcher[] omitMatchers;
         private readonly IRecruitmentMessageConverter[] recruitmentConverters;
 
 
@@ -39,6 +40,7 @@ namespace Summarizer.Core
             this.settings = settings;
             replaceMatchers = [.. settings.ReplaceStaffMessages.Select(ParseReplaceMatcher)];
             formMatchers = [.. settings.FormMessages.Select(ParseFormMatcher)];
+            omitMatchers = [.. settings.OmitFormMessages.Select(ParseFormMatcher)];
             recruitmentConverters = [new GangnamUnniMessageConverter(settings.GangnamUnniFieldLabels)];
         }
 
@@ -88,11 +90,11 @@ namespace Summarizer.Core
                         text.CopyTo(0, paragraphBuffer, 0, matchEndIndex);
                         string paragraph = new(paragraphBuffer);
 
-                        if (ConvertCategorizedText(paragraph, true, out var convertedCategorized))
+                        if (ConvertCategorizedText(paragraph, true, out var convertedCategorized, out var isStaffMessage))
                         {
                             customerName ??= ExtractCustomerName(paragraph, true);
                             var splited = paragraph.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-                            if (splited.Length >= 2)
+                            if ((splited.Length >= 2) && !IsOmittedStaffText(isStaffMessage, convertedCategorized))
                                 convertedTexts.Add(convertedCategorized);
                         }
                     }
@@ -105,11 +107,11 @@ namespace Summarizer.Core
                         text.CopyTo(matchStartIndex, paragraphBuffer, 0, copyCount);
                         string paragraph = new(paragraphBuffer);
 
-                        if (ConvertCategorizedText(paragraph, false, out var convertedCategorized))
+                        if (ConvertCategorizedText(paragraph, false, out var convertedCategorized, out var isStaffMessage))
                         {
                             customerName ??= ExtractCustomerName(paragraph, false);
                             var splited = paragraph.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-                            if (splited.Length >= 3)
+                            if ((splited.Length >= 3) && !IsOmittedStaffText(isStaffMessage, convertedCategorized))
                                 convertedTexts.Add(convertedCategorized);
                         }
                     }
@@ -137,6 +139,10 @@ namespace Summarizer.Core
                 return ConvertCustomerText(text);
             }
         }
+
+        // 직원 문단의 변환 결과가 빈 문자열 / 공백 문자열이면 결과에서 생략한다. 손님 문단은 대상이 아니다.
+        private static bool IsOmittedStaffText(bool isStaffMessage, string convertedText)
+            => isStaffMessage && string.IsNullOrWhiteSpace(convertedText);
 
         private static string GetFirstLine(string text)
         {
@@ -177,9 +183,10 @@ namespace Summarizer.Core
             return string.IsNullOrEmpty(name) ? null : name;
         }
 
-        private bool ConvertCategorizedText(string paragraph, bool isFirstMessage, out string convertCategorized)
+        private bool ConvertCategorizedText(string paragraph, bool isFirstMessage, out string convertCategorized, out bool isStaffMessage)
         {
             convertCategorized = string.Empty;
+            isStaffMessage = false;
 
             var splited = paragraph.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             if (splited.Length < 3)
@@ -188,6 +195,7 @@ namespace Summarizer.Core
             var senderText = isFirstMessage ? splited[0] : splited[1];
             if (KakaoTalkStaffMessageRegex().IsMatch(senderText))
             {
+                isStaffMessage = true;
                 var startIndex = isFirstMessage ? 1 : 2;
                 var targetText = string.Join(Environment.NewLine, splited, startIndex, splited.Length - 2);
                 convertCategorized = ConvertStaffText(targetText);
@@ -214,6 +222,8 @@ namespace Summarizer.Core
                 return string.Empty;
 
             var summarizedLines = SummarizeTextContents(splitTexts);
+            if (summarizedLines.Count <= 0)
+                return string.Empty;
 
             StringBuilder builder = new();
             builder.Append("[ ");
@@ -249,10 +259,10 @@ namespace Summarizer.Core
             if (splitTexts.Count <= 0)
                 return string.Empty;
 
-            StringBuilder builder = new();
-            for (int index = 0; index < splitTexts.Count; ++index)
+            // @NOTE 변환 결과가 빈 문자열 / 공백 문자열인 줄은 이어 붙이지 않는다. (구분자 " / "가 연속되는 것을 방지)
+            List<string> convertedLines = new(splitTexts.Count + 1);
+            foreach (var splitText in splitTexts)
             {
-                var splitText = splitTexts[index];
                 if (string.IsNullOrEmpty(splitText))
                     continue;
 
@@ -265,17 +275,15 @@ namespace Summarizer.Core
 
                 currentText = ApplyReplaceMessages(currentText);
 
-                builder.Append(currentText);
-
-                if (index < (splitTexts.Count - 1))
-                    builder.Append(" / ");
+                if (!string.IsNullOrWhiteSpace(currentText))
+                    convertedLines.Add(currentText);
             }
 
             var lastMessage = splitTexts[^1];
             if (ReservationRegex().IsMatch(lastMessage))
-                builder.Append($" / {settings.ReservationConfirmMessage} // {settings.StaffName}");
+                convertedLines.Add($"{settings.ReservationConfirmMessage} // {settings.StaffName}");
 
-            return builder.ToString();
+            return string.Join(" / ", convertedLines);
         }
 
         private static List<string> SplitTextContents(string text)
@@ -307,12 +315,37 @@ namespace Summarizer.Core
         private List<string> SummarizeTextContents(ICollection<string> texts)
         {
             List<string> summarizedTexts = new(texts.Count);
-            foreach (var text in texts)
+            foreach (var originalText in texts)
             {
+                var text = originalText;
+
+                // 생략 규칙(omitFormMessages)을 먼저 평가한다. 매칭 부분을 제거한 뒤 남는 값이 비어 있거나 x / X이면 항목 자체를 제외한다.
+                // 값이 남아 있으면 남은 텍스트에 대해 기존 formMessages 처리를 이어서 수행한다.
+                int omitIndex = Array.FindIndex(omitMatchers, matcher => OmitMatcherMatches(text, matcher));
+                if (omitIndex >= 0)
+                {
+                    text = ApplyFormMatcher(text, omitMatchers[omitIndex]).Trim();
+                    if (IsOmittedValue(text))
+                        continue;
+                }
+
                 int index = Array.FindIndex(formMatchers, matcher => FormMatcherMatches(text, matcher));
                 summarizedTexts.Add(index >= 0 ? ApplyFormMatcher(text, formMatchers[index]) : text);
             }
             return summarizedTexts;
+        }
+
+        private static bool OmitMatcherMatches(string text, FormMatcher matcher)
+        {
+            return matcher.IsRegex
+                ? matcher.CompiledPattern!.IsMatch(text)
+                : text.Contains(matcher.PlainPattern);
+        }
+
+        private static bool IsOmittedValue(string text)
+        {
+            var trimmedText = text.Trim();
+            return (trimmedText.Length == 0) || (trimmedText == "x") || (trimmedText == "X");
         }
 
         private static bool FormMatcherMatches(string text, FormMatcher matcher)
